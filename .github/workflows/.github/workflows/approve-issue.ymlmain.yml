@@ -1,0 +1,61 @@
+
+name: Approve Issue
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  approve:
+    if: github.event.label.name == 'approved' && github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Save approved issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import base64
+          import subprocess
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              issue = json.load(f)["issue"]
+
+          number = issue["number"]
+          title = issue["title"]
+          body = issue.get("body") or ""
+          author = issue["user"]["login"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          content = f"# {title}\n\nAuthor: {author}\n\n{body}\n"
+
+          payload = {
+              "message": f"Approve issue #{number}",
+              "content": base64.b64encode(
+                  content.encode("utf-8")
+              ).decode(),
+              "branch": "main"
+          }
+
+          subprocess.run(
+              ["gh", "api", "--method", "PUT",
+               f"repos/{repo}/contents/submissions/issue-{number}.md",
+               "--input", "-"],
+              input=json.dumps(payload),
+              text=True,
+              check=True
+          )
+
+          subprocess.run(
+              ["gh", "issue", "close", str(number),
+               "--repo", repo],
+              check=True
+          )
+          PY
